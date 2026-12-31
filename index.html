@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>2027 송구영신 카운트다운</title>
+<meta property="og:title" content="2027 송구영신 카운트다운">
+<meta property="og:description" content="2026년을 보내고 2027년을 함께 맞이해요">
+<meta name="theme-color" content="#070b1f">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: radial-gradient(ellipse at 50% 110%, #2a1f55 0%, #0f1438 45%, #05071a 100%);
+    color: #fff; text-align: center; word-break: keep-all;
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+    user-select: none; -webkit-user-select: none;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  main {
+    position: relative; z-index: 1; height: 100%; height: 100dvh;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 4vmin; padding: 16px;
+  }
+  [hidden] { display: none !important; }
+  h1 { font-size: clamp(1.4rem, 4.5vw, 3rem); font-weight: 600; letter-spacing: .08em; color: #ffe3a3; }
+  .now { font-size: clamp(1rem, 2.6vw, 1.6rem); opacity: .85; font-variant-numeric: tabular-nums; }
+  .timer { display: flex; gap: 2vw; }
+  .box {
+    width: min(21vw, 230px); padding: 3vmin 0;
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); border-radius: 16px;
+  }
+  .num { display: block; font-size: min(11vw, 120px, 22vh); font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .unit { font-size: clamp(.8rem, 2vw, 1.2rem); opacity: .7; }
+  .big { font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+  #final { font-size: min(50vw, 60vh); color: #ffe3a3; text-shadow: 0 0 60px rgba(255,190,80,.6); }
+  #final.tick { animation: pop .9s ease-out; }
+  #year {
+    font-size: min(36vw, 45vh); padding: 0 .05em;
+    background: linear-gradient(180deg, #fff6d5 10%, #ffc94d 55%, #ff8a3d);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 35px rgba(255,180,60,.65));
+    animation: pop 1s cubic-bezier(.2,1.6,.4,1), glow 2.4s ease-in-out 1s infinite;
+  }
+  .greet { font-size: clamp(1.5rem, 5vw, 3.6rem); font-weight: 700; }
+  footer {
+    position: fixed; z-index: 2; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom));
+    font-size: .75rem; opacity: .55; padding: 0 12px;
+  }
+  @keyframes pop { from { transform: scale(1.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes glow { 50% { filter: drop-shadow(0 0 70px rgba(255,200,90,.95)); } }
+  @media (prefers-reduced-motion: reduce) { #final.tick, #year { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+
+<main>
+  <h1 id="title">2026 송구영신 카운트다운</h1>
+
+  <section id="countdown" class="timer" role="timer">
+    <div class="box"><span class="num" id="d">--</span><span class="unit">일</span></div>
+    <div class="box"><span class="num" id="h">--</span><span class="unit">시간</span></div>
+    <div class="box"><span class="num" id="m">--</span><span class="unit">분</span></div>
+    <div class="box"><span class="num" id="s">--</span><span class="unit">초</span></div>
+  </section>
+
+  <div id="final" class="big" hidden></div>
+
+  <div id="year" class="big" hidden>2027</div>
+  <p id="greet" class="greet" hidden>새해 복 많이 받으세요!</p>
+
+  <p class="now" id="now"></p>
+</main>
+
+<footer>
+  <div id="sync">시간 동기화 중…</div>
+  <div>F 폭죽 테스트 · R 10초 리허설 · S 전체화면 · Esc 돌아가기 (모바일: 제목 세 번 터치)</div>
+</footer>
+
+<script>
+(() => {
+  // 목표 시각: 2027-01-01 00:00:00 한국 표준시
+  const TARGET = Date.parse('2027-01-01T00:00:00+09:00');
+  const $ = id => document.getElementById(id);
+
+  /* ───────── 서버 시간 동기화 ───────── */
+  let offset = 0;                       // 서버 시각 - performance 기준 시각
+  offset = Date.now() - performance.now();
+  const now = () => performance.now() + offset;
+
+  async function sampleCloudflare() {
+    const t0 = performance.now();
+    const res = await fetch('https://www.cloudflare.com/cdn-cgi/trace', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+    const text = await res.text();
+    const t1 = performance.now();
+    const ts = Number((text.match(/^ts=([\d.]+)/m) || [])[1]) * 1000;
+    if (!ts) throw new Error('no ts');
+    return { rtt: t1 - t0, offset: ts - (t0 + t1) / 2 };
+  }
+
+  async function sampleOwnServer() {
+    const t0 = performance.now();
+    const res = await fetch(location.pathname + '?t=' + Math.random(), { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(4000) });
+    const t1 = performance.now();
+    const date = Date.parse(res.headers.get('date'));
+    if (!date) throw new Error('no date');
+    const age = Number(res.headers.get('age') || 0) * 1000;
+    return { rtt: t1 - t0, offset: date + age + 500 - (t0 + t1) / 2 };
+  }
+
+  async function sync() {
+    for (const [sampler, label] of [[sampleCloudflare, '서버 시간 동기화 완료'], [sampleOwnServer, '서버 시간 동기화 완료 (약 1초 오차)']]) {
+      const samples = [];
+      for (let i = 0; i < 5; i++) {
+        try { samples.push(await sampler()); } catch (e) { /* 다음 시도 */ }
+      }
+      if (samples.length) {
+        samples.sort((a, b) => a.rtt - b.rtt);   // 왕복 시간이 가장 짧은 표본이 가장 정확
+        offset = samples[0].offset;
+        $('sync').textContent = '● ' + label;
+        return;
+      }
+    }
+    offset = Date.now() - performance.now();
+    $('sync').textContent = '○ 서버 연결 실패: 기기 시간을 사용 중';
+  }
+
+  /* ───────── 화면 ───────── */
+  const clockFmt = new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  });
+  const pad = n => String(n).padStart(2, '0');
+
+  let rehearsalEnd = null;   // R 키: 10초 리허설
+  let testing = false;       // F 키: 폭죽 테스트
+  let mode = '';
+  let lastFinal = null;
+
+  function setMode(next) {
+    if (mode === next) return;
+    mode = next;
+    $('countdown').hidden = next !== 'count';
+    $('final').hidden = next !== 'final';
+    $('year').hidden = $('greet').hidden = next !== 'party';
+    $('title').textContent = next === 'party' ? '송구영신 · 2026을 보내고' : '2026 송구영신 카운트다운';
+    if (next === 'party') startShow(); else stopShow();
+  }
+
+  function render() {
+    const t = now();
+    const left = (rehearsalEnd ?? TARGET) - t;
+    const sec = Math.ceil(left / 1000);
+    $('now').textContent = '현재 ' + clockFmt.format(t) + ' (KST)';
+
+    if (testing || left <= 0) return setMode('party');
+    if (sec <= 10) {
+      setMode('final');
+      if (sec !== lastFinal) {
+        lastFinal = sec;
+        const el = $('final');
+        el.textContent = sec;
+        el.classList.remove('tick'); void el.offsetWidth; el.classList.add('tick');
+      }
+      return;
+    }
+    setMode('count');
+    $('d').textContent = pad(Math.floor(sec / 86400));
+    $('h').textContent = pad(Math.floor(sec / 3600) % 24);
+    $('m').textContent = pad(Math.floor(sec / 60) % 60);
+    $('s').textContent = pad(sec % 60);
+  }
+
+  /* ───────── 폭죽 ───────── */
+  const canvas = $('sky'), ctx = canvas.getContext('2d');
+  let W, H, rockets = [], sparks = [], running = false, launching = false, timer = null, last = 0;
+
+  function resize() {
+    const r = Math.min(window.devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    canvas.width = W * r; canvas.height = H * r;
+    ctx.setTransform(r, 0, 0, r, 0, 0);
+  }
+  addEventListener('resize', resize); resize();
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  function launch() {
+    const peak = rand(H * .1, H * .45);
+    rockets.push({ x: rand(W * .1, W * .9), y: H, vx: rand(-.6, .6),
+                   vy: -Math.sqrt(2 * .12 * (H - peak)), hue: rand(0, 360) });
+  }
+
+  function explode(x, y, hue) {
+    const count = W < 600 ? 70 : 130;
+    const power = Math.min(Math.max(W, H) / 170, 8);
+    const ring = Math.random() < .25, multi = Math.random() < .2;
+    for (let i = 0; i < count; i++) {
+      const a = i / count * Math.PI * 2 + rand(-.05, .05);
+      const v = ring ? power * .8 : power * Math.sqrt(Math.random());
+      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1,
+                    decay: rand(.008, .018), hue: multi ? rand(0, 360) : hue + rand(-15, 15) });
+    }
+  }
+
+  function frame(t) {
+    const k = Math.min((t - last) / 16.67, 3) || 1;   // 화면 주사율과 무관하게 같은 속도
+    last = t;
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = `rgba(0,0,0,${1 - Math.pow(.8, k)})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+
+    rockets = rockets.filter(r => {
+      r.x += r.vx * k; r.y += r.vy * k; r.vy += .12 * k;
+      ctx.fillStyle = `hsl(${r.hue},100%,80%)`;
+      ctx.beginPath(); ctx.arc(r.x, r.y, 2.5, 0, 7); ctx.fill();
+      if (r.vy >= -.5) { explode(r.x, r.y, r.hue); return false; }
+      return true;
+    });
+
+    sparks = sparks.filter(p => {
+      p.vx *= Math.pow(.975, k); p.vy = p.vy * Math.pow(.975, k) + .06 * k;
+      p.x += p.vx * k; p.y += p.vy * k; p.life -= p.decay * k;
+      if (p.life <= 0) return false;
+      ctx.fillStyle = `hsla(${p.hue},100%,65%,${p.life})`;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 2.2, 0, 7); ctx.fill();
+      return true;
+    });
+
+    if (launching || rockets.length || sparks.length) requestAnimationFrame(frame);
+    else { running = false; ctx.clearRect(0, 0, W, H); }
+  }
+
+  function startShow() {
+    if (launching) return;
+    launching = true;
+    for (let i = 0; i < 5; i++) setTimeout(() => launching && launch(), i * 180);
+    timer = setInterval(() => {
+      if (document.hidden) return;
+      launch();
+      if (Math.random() < .4) launch();
+    }, 550);
+    if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
+  }
+
+  function stopShow() {
+    launching = false;
+    clearInterval(timer);
+    rockets = []; sparks = [];
+  }
+
+  /* ───────── 단축키 / 터치 ───────── */
+  function testFireworks() { rehearsalEnd = null; testing = !testing; render(); }
+  function rehearse() { testing = false; rehearsalEnd = now() + 10000; lastFinal = null; setMode('count'); render(); }
+  function reset() { testing = false; rehearsalEnd = null; render(); }
+
+  addEventListener('keydown', e => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    // e.code 사용: 한글 입력 상태에서도 동작
+    if (e.code === 'KeyF') testFireworks();
+    else if (e.code === 'KeyR') rehearse();
+    else if (e.code === 'Escape') reset();
+    else if (e.code === 'KeyS') {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen?.();
+    }
+  });
+
+  let taps = [];
+  $('title').addEventListener('click', () => {
+    const t = performance.now();
+    taps = taps.filter(x => t - x < 900).concat(t);
+    if (taps.length >= 3) { taps = []; testFireworks(); }
+  });
+
+  /* ───────── 화면 꺼짐 방지 ───────── */
+  const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => {});
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { keepAwake(); sync(); }
+  });
+
+  keepAwake();
+  sync();
+  setInterval(sync, 5 * 60 * 1000);
+  render();
+  setInterval(render, 100);
+})();
+</script>
+</body>
+</html>
