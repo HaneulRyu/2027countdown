@@ -159,6 +159,8 @@
     const left = (rehearsalEnd ?? TARGET) - t;
     const sec = Math.ceil(left / 1000);
     $('now').textContent = clockFmt.format(t);
+    // 마지막 1.5초 동안 줄어들다가 무음
+    if (boomBus && mode === 'party') boomBus.gain.value = Math.max(0, Math.min(1, (SOUND_LIMIT - showElapsed()) / 1500));
 
     if (testing || left <= 0) return setMode('party');
     if (sec <= 10) {
@@ -240,17 +242,32 @@
     tone(master, 'triangle', f / 2, f / 2, ac.currentTime, .25, .25);
   }
 
-  function whistleSound() {
-    if (canPlay()) tone(boomBus, 'sine', rand(500, 700), rand(1400, 1900), ac.currentTime, .05, .7);
+  // 폭죽 효과음은 정각(테스트 때는 폭죽 시작) 후 10초까지만 재생
+  const SOUND_LIMIT = 10000;
+  let testStart = 0;
+  const showElapsed = () => now() - (testing ? testStart : (rehearsalEnd ?? TARGET));
+
+  // 발사음: 바람을 가르는 "쉬이익" (노이즈 + 서서히 올라가는 필터)
+  function launchSound() {
+    if (!canPlay() || showElapsed() >= SOUND_LIMIT) return;
+    const t = ac.currentTime, dur = rand(.7, .95);
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = noise;
+    f.type = 'bandpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(rand(350, 500), t);
+    f.frequency.exponentialRampToValueAtTime(rand(1800, 2400), t + dur);
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.exponentialRampToValueAtTime(.16, t + dur * .55);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(boomBus);
+    src.start(t, Math.random()); src.stop(t + dur);
   }
 
   function boomSound() {
-    if (!canPlay()) return;
+    if (!canPlay() || showElapsed() >= SOUND_LIMIT) return;
     const t = ac.currentTime;
     tone(boomBus, 'sine', rand(110, 160), 40, t, .7, .6);      // 쿵
     hiss(boomBus, 'lowpass', rand(700, 1600), t, .8, 1.1);     // 펑
-    for (let i = 0; i < 18; i++)                               // 타닥타닥
-      hiss(boomBus, 'highpass', 3000, t + rand(.15, 1.1), rand(.05, .2), .04);
   }
 
   /* ───────── 폭죽 ───────── */
@@ -271,7 +288,7 @@
     const peak = rand(H * .1, H * .45);
     rockets.push({ x: rand(W * .1, W * .9), y: H, vx: rand(-.6, .6),
                    vy: -Math.sqrt(2 * .12 * (H - peak)), hue: rand(0, 360) });
-    whistleSound();
+    launchSound();
   }
 
   function explode(x, y, hue) {
@@ -338,7 +355,7 @@
   }
 
   /* ───────── 단축키 / 터치 ───────── */
-  function testFireworks() { rehearsalEnd = null; testing = !testing; render(); }
+  function testFireworks() { rehearsalEnd = null; testing = !testing; testStart = now(); render(); }
   function rehearse() { testing = false; rehearsalEnd = now() + 10000; lastFinal = null; setMode('count'); render(); }
   function reset() { testing = false; rehearsalEnd = null; render(); }
 
