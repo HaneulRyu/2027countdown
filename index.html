@@ -50,6 +50,9 @@
     position: fixed; z-index: 2; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom));
     font-size: .75rem; opacity: .55; padding: 0 12px;
   }
+  /* 전체화면에서는 설명 문구와 소리 버튼 숨김 (S 키, F11 모두) */
+  :root:fullscreen footer, :root:fullscreen #sound { display: none; }
+  @media (display-mode: fullscreen) { footer, #sound { display: none; } }
   @keyframes pop { from { transform: scale(1.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   @keyframes glow { 50% { filter: drop-shadow(0 0 70px rgba(255,200,90,.95)); } }
   @media (prefers-reduced-motion: reduce) { #final.tick, #year { animation: none; } }
@@ -242,32 +245,29 @@
     tone(master, 'triangle', f / 2, f / 2, ac.currentTime, .25, .25);
   }
 
-  // 폭죽 효과음은 정각(테스트 때는 폭죽 시작) 후 10초까지만 재생
-  const SOUND_LIMIT = 10000;
+  // 폭죽 효과음은 정각(테스트 때는 폭죽 시작) 후 15초까지만 재생
+  const SOUND_LIMIT = 15000;
   let testStart = 0;
   const showElapsed = () => now() - (testing ? testStart : (rehearsalEnd ?? TARGET));
 
-  // 발사음: 바람을 가르는 "쉬이익" (노이즈 + 서서히 올라가는 필터)
-  function launchSound() {
-    if (!canPlay() || showElapsed() >= SOUND_LIMIT) return;
-    const t = ac.currentTime, dur = rand(.7, .95);
-    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-    src.buffer = noise;
-    f.type = 'bandpass'; f.Q.value = 1.2;
-    f.frequency.setValueAtTime(rand(350, 500), t);
-    f.frequency.exponentialRampToValueAtTime(rand(1800, 2400), t + dur);
-    g.gain.setValueAtTime(.0001, t);
-    g.gain.exponentialRampToValueAtTime(.16, t + dur * .55);
-    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-    src.connect(f); f.connect(g); g.connect(boomBus);
-    src.start(t, Math.random()); src.stop(t + dur);
+  // 묵직한 폭발음: 날카로운 파열 + 깊은 저음 + 길게 깔리는 울림과 메아리
+  function rumble(at, from, to, peak, dur) {
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter();
+    src.buffer = noise; src.loop = true;
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(from, at);
+    f.frequency.exponentialRampToValueAtTime(to, at + dur);
+    src.connect(f); f.connect(envelope(boomBus, at, peak, dur));
+    src.start(at, Math.random()); src.stop(at + dur);
   }
 
   function boomSound() {
     if (!canPlay() || showElapsed() >= SOUND_LIMIT) return;
     const t = ac.currentTime;
-    tone(boomBus, 'sine', rand(110, 160), 40, t, .7, .6);      // 쿵
-    hiss(boomBus, 'lowpass', rand(700, 1600), t, .8, 1.1);     // 펑
+    hiss(boomBus, 'lowpass', 5000, t, .9, .12);                  // 파열
+    tone(boomBus, 'sine', rand(85, 110), 28, t, 1.2, 1.1);       // 깊은 저음
+    rumble(t, rand(900, 1300), 90, 1.4, rand(1.8, 2.4));         // 울림
+    rumble(t + rand(.22, .34), 500, 80, .5, 1.4);                // 메아리
   }
 
   /* ───────── 폭죽 ───────── */
@@ -288,7 +288,6 @@
     const peak = rand(H * .1, H * .45);
     rockets.push({ x: rand(W * .1, W * .9), y: H, vx: rand(-.6, .6),
                    vy: -Math.sqrt(2 * .12 * (H - peak)), hue: rand(0, 360) });
-    launchSound();
   }
 
   function explode(x, y, hue) {
