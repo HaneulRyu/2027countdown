@@ -162,15 +162,15 @@
     const left = (rehearsalEnd ?? TARGET) - t;
     const sec = Math.ceil(left / 1000);
     $('now').textContent = clockFmt.format(t);
-    // 마지막 1.5초 동안 줄어들다가 무음
-    if (boomBus && mode === 'party') boomBus.gain.value = Math.max(0, Math.min(1, (SOUND_LIMIT - showElapsed()) / 1500));
+    // 15초부터 5초에 걸쳐 서서히 줄어듦 (제곱 곡선: 귀에 자연스럽게 들림)
+    if (boomBus && mode === 'party') boomBus.gain.value = Math.max(0, Math.min(1, (SOUND_LIMIT - showElapsed()) / FADE_TIME)) ** 2;
 
     if (testing || left <= 0) return setMode('party');
     if (sec <= 10) {
       setMode('final');
       if (sec !== lastFinal) {
         lastFinal = sec;
-        tickSound(sec);
+        tickSound();
         const el = $('final');
         el.textContent = sec;
         el.classList.remove('tick'); void el.offsetWidth; el.classList.add('tick');
@@ -238,15 +238,16 @@
     src.start(at, Math.random()); src.stop(at + dur);
   }
 
-  function tickSound(sec) {
+  function tickSound() {
     if (!canPlay()) return;
-    const f = sec <= 3 ? 760 : 540;
+    const f = 760;
     tone(master, 'sine', f, f, ac.currentTime, .8, .35);
     tone(master, 'triangle', f / 2, f / 2, ac.currentTime, .5, .35);
   }
 
-  // 폭죽 효과음은 정각(테스트 때는 폭죽 시작) 후 15초까지만 재생
-  const SOUND_LIMIT = 15000;
+  // 폭죽 효과음은 정각(테스트 때는 폭죽 시작) 후 15초부터 5초 동안 서서히 작아진 뒤 무음
+  const FADE_START = 15000, FADE_TIME = 5000;
+  const SOUND_LIMIT = FADE_START + FADE_TIME;
   let testStart = 0;
   const showElapsed = () => now() - (testing ? testStart : (rehearsalEnd ?? TARGET));
 
@@ -378,7 +379,7 @@
     initAudio();
     if (master) master.gain.value = muted ? 0 : 1;
     updateSoundButton();
-    if (!muted) setTimeout(() => tickSound(10), 100);   // 켜졌는지 바로 확인
+    if (!muted) setTimeout(() => tickSound(), 100);   // 켜졌는지 바로 확인
     e.currentTarget.blur();
   });
   addEventListener('pointerdown', e => { if (e.target.id !== 'sound') initAudio(); });
