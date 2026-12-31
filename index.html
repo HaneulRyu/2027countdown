@@ -240,7 +240,7 @@
 
   function tickSound(sec) {
     if (!canPlay()) return;
-    const f = sec <= 3 ? 440 : 330;
+    const f = sec <= 3 ? 760 : 540;
     tone(master, 'sine', f, f, ac.currentTime, .8, .35);
     tone(master, 'triangle', f / 2, f / 2, ac.currentTime, .5, .35);
   }
